@@ -1,0 +1,37 @@
+name: analyze
+on: push
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: qadaa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.5
+          channel: stable
+      - run: flutter pub get
+      - name: analyze (base)
+        run: |
+          git fetch --depth=1 https://github.com/muslimpack/Qadaa.git main
+          git stash -u -q || true
+          git worktree add ../base FETCH_HEAD
+          cd ../base/qadaa && flutter pub get >/dev/null && (flutter analyze --no-fatal-infos --no-fatal-warnings > ../../analyze-base.txt 2>&1 || true)
+          tail -5 ../../analyze-base.txt
+      - name: analyze (branch)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee ../analyze-branch.txt
+      - name: new issues vs main
+        if: always()
+        run: |
+          norm() { grep -E '^\s*(error|warning|info) ' "$1" | sed -E 's/:[0-9]+:[0-9]+ / /' | sort; }
+          comm -13 <(norm ../analyze-base.txt) <(norm ../analyze-branch.txt) || true
+      - name: check generated l10n matches intl_utils
+        if: always()
+        run: |
+          dart pub global activate intl_utils
+          dart pub global run intl_utils:generate
+          dart format lib/generated >/dev/null || true
+          git diff --stat -- lib/generated
+          git diff -- lib/generated | head -200
